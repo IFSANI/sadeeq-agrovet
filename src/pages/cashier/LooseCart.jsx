@@ -159,7 +159,7 @@ function LooseCart() {
             </div>
           </div>
 
-          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-x-auto">
             {(!cart.cart_items || cart.cart_items.length === 0) ? (
               <div className="p-10 text-center">
                 <Package size={40} className="text-gray-200 mx-auto mb-2" />

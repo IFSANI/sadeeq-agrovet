@@ -137,7 +137,7 @@ function Stock() {
       </div>
 
       {/* Stock Table */}
-      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-x-auto">
         {loading ? (
           <div className="flex items-center justify-center py-16">
             <span className="w-8 h-8 border-4 border-green-400 border-t-transparent rounded-full animate-spin" />

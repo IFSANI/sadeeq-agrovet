@@ -96,6 +96,11 @@ router.put('/:id', async (req, res) => {
       }
       updates.branch_id = branch_id || null
     }
+    const { password } = req.body
+    if (password) {
+      if (password.length < 6) return error(res, 'Password must be at least 6 characters')
+      updates.password = await bcrypt.hash(password, 10)
+    }
     updates.updated_at = new Date()
 
     const { data: updated, error: dbError } = await supabase.from('users').update(updates).eq('id', id)

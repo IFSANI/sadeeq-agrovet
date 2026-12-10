@@ -81,7 +81,7 @@ function StockReport() {
           </div>
 
           {data.low_stock_items?.length > 0 && (
-            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-x-auto">
               <div className="px-5 py-3 border-b border-gray-100 flex items-center gap-2">
                 <AlertTriangle size={16} className="text-red-500" />
                 <p className="text-sm font-semibold text-gray-700">Low Stock Items</p>
@@ -106,7 +106,7 @@ function StockReport() {
           )}
 
           {data.items?.length > 0 && (
-            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-x-auto">
               <div className="px-5 py-3 border-b border-gray-100">
                 <p className="text-sm font-semibold text-gray-700">All Stock</p>
               </div>

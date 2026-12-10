@@ -156,7 +156,7 @@ function ProfitLossReport() {
       )}
 
       {data?.by_product?.length > 0 && (
-        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-x-auto">
           <div className="px-5 py-3 border-b border-gray-100 flex items-center justify-between flex-wrap gap-2">
             <p className="text-sm font-semibold text-gray-700">By Product</p>
             <select
