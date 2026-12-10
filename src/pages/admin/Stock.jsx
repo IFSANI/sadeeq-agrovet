@@ -12,6 +12,7 @@ function Stock() {
   const [loading, setLoading] = useState(true)
   const [showRestockModal, setShowRestockModal] = useState(false)
   const [showTransferModal, setShowTransferModal] = useState(false)
+  const [fixingProduct, setFixingProduct] = useState(null)
   const [activeTab, setActiveTab] = useState('stock')
   const { user, defaultBranchId } = useAuthStore()
   const isSuperAdmin = user?.role === 'super_admin'
@@ -162,6 +163,7 @@ function Stock() {
                   <th className="text-left px-5 py-3">In Stock</th>
                   <th className="text-left px-5 py-3">Alert At</th>
                   <th className="text-left px-5 py-3">Status</th>
+                  {isSuperAdmin && <th className="text-left px-5 py-3"></th>}
                 </tr>
               </thead>
               <tbody>
@@ -198,6 +200,16 @@ function Stock() {
                           <span className="text-xs font-medium text-green-600">OK</span>
                         )}
                       </td>
+                      {isSuperAdmin && (
+                        <td className="px-5 py-3">
+                          <button
+                            onClick={() => setFixingProduct(item)}
+                            className="text-xs font-semibold text-blue-600 hover:text-blue-700"
+                          >
+                            Fix restock
+                          </button>
+                        </td>
+                      )}
                     </tr>
                   )
                 })}
@@ -224,6 +236,20 @@ function Stock() {
         />
       )}
 
+      {/* Fix Restock Modal */}
+      {fixingProduct && (
+        <FixRestockModal
+          product={fixingProduct}
+          branchId={selectedBranch}
+          onClose={() => setFixingProduct(null)}
+          onSaved={() => {
+            setFixingProduct(null)
+            fetchData(selectedBranch)
+            toast.success('Restock fixed!')
+          }}
+        />
+      )}
+
       {/* Transfer Modal */}
       {showTransferModal && (
         <TransferModal
@@ -240,6 +266,190 @@ function Stock() {
         />
       )}
 
+    </div>
+  )
+}
+
+function FixRestockModal({ product, branchId, onClose, onSaved }) {
+  const [restocks, setRestocks] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [selected, setSelected] = useState(null)
+  const [qty, setQty] = useState('')
+  const [changeCost, setChangeCost] = useState(false)
+  const [cost, setCost] = useState('')
+  const [saving, setSaving] = useState(false)
+
+  const unit = product.products?.unit_of_measurement || ''
+  const currentStock = Number(product.quantity || 0)
+
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const res = await api.get('/api/stock/restock-history', {
+          params: { branch_id: branchId, product_id: product.product_id },
+        })
+        if (res.data.success) setRestocks(res.data.data)
+      } catch {
+        toast.error('Could not load restock history')
+      } finally {
+        setLoading(false)
+      }
+    }
+    load()
+  }, [branchId, product.product_id])
+
+  const pick = (r) => {
+    setSelected(r)
+    setQty(String(r.quantity))
+    setCost(String(r.cost_price))
+    setChangeCost(false)
+  }
+
+  const newQty = Number(qty)
+  const delta = selected ? newQty - selected.quantity : 0
+  const stockAfter = currentStock + delta
+  const tooLow = !!selected && stockAfter < 0
+  const lowestAllowed = selected ? selected.quantity - currentStock : 0
+  const canSave =
+    !!selected && newQty > 0 && !tooLow &&
+    (delta !== 0 || changeCost) &&
+    (!changeCost || (cost !== '' && Number(cost) >= 0))
+
+  const handleSave = async () => {
+    setSaving(true)
+    try {
+      const payload = { quantity: newQty }
+      if (changeCost) payload.cost_price = Number(cost)
+      const res = await api.put(
+        `/api/stock/restock/${selected.receipt_id}/items/${selected.item_id}`,
+        payload
+      )
+      if (res.data.success) {
+        if (res.data.data?.warning) toast(res.data.data.warning, { icon: '⚠️' })
+        onSaved()
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not fix this restock')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center px-4">
+      <div className="bg-white rounded-2xl shadow-xl w-full max-w-md max-h-[85vh] overflow-y-auto p-6">
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-lg font-bold text-gray-800">Fix restock</h2>
+          <button onClick={onClose} className="text-gray-400 hover:text-gray-600">✕</button>
+        </div>
+
+        <p className="text-sm font-medium text-gray-700 mb-3">
+          {product.products?.name} · {currentStock} {unit} in stock now
+        </p>
+
+        {loading ? (
+          <p className="text-sm text-gray-400 py-4 text-center">Loading...</p>
+        ) : restocks.length === 0 ? (
+          <p className="text-sm text-gray-500 py-4">
+            No restocks found for this product in this branch. Stock that was set directly (not through a restock) can't be fixed here.
+          </p>
+        ) : (
+          <>
+            <p className="text-xs text-gray-500 mb-2">Tap the restock that was wrong:</p>
+            <div className="space-y-2 mb-4">
+              {restocks.map((r) => (
+                <button
+                  type="button"
+                  key={r.item_id}
+                  onClick={() => pick(r)}
+                  className={`w-full text-left px-3 py-2.5 rounded-xl border text-sm transition ${
+                    selected?.item_id === r.item_id
+                      ? 'border-green-500 bg-green-50'
+                      : 'border-gray-200 hover:bg-gray-50'
+                  }`}
+                >
+                  <span className="font-semibold text-gray-800">
+                    {new Date(r.created_at).toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: 'numeric' })}
+                  </span>
+                  <span className="text-gray-600"> · {r.quantity} {unit}</span>
+                  <span className="block text-xs text-gray-400">
+                    {r.supplier_name || 'No supplier'} · ₦{Number(r.cost_price).toLocaleString()} each
+                  </span>
+                </button>
+              ))}
+            </div>
+
+            {selected && (
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-sm font-medium text-gray-600 mb-1">
+                    How many actually arrived?
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    value={qty}
+                    onChange={(e) => setQty(e.target.value)}
+                    className="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-green-400"
+                  />
+                </div>
+
+                <label className="flex items-center gap-2 text-sm text-gray-600">
+                  <input
+                    type="checkbox"
+                    checked={changeCost}
+                    onChange={(e) => setChangeCost(e.target.checked)}
+                  />
+                  Also change the cost
+                </label>
+
+                {changeCost && (
+                  <div>
+                    <label className="block text-sm font-medium text-gray-600 mb-1">Cost per {unit || 'unit'} (₦)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={cost}
+                      onChange={(e) => setCost(e.target.value)}
+                      className="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-green-400"
+                    />
+                  </div>
+                )}
+
+                {tooLow ? (
+                  <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2">
+                    You can only reduce this by {currentStock} (down to {lowestAllowed} at the lowest), because only {currentStock} are left in stock. The rest has already been sold.
+                  </p>
+                ) : delta !== 0 ? (
+                  <p className="text-sm text-gray-500 bg-gray-50 rounded-xl px-3 py-2">
+                    Stock in this branch will change from {currentStock} to {stockAfter} {unit}.
+                  </p>
+                ) : null}
+              </div>
+            )}
+          </>
+        )}
+
+        <div className="flex gap-3 pt-4">
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex-1 py-2.5 border border-gray-200 rounded-xl text-sm font-medium text-gray-600 hover:bg-gray-50 transition"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={!canSave || saving}
+            className="flex-1 py-2.5 bg-green-600 hover:bg-green-700 text-white rounded-xl text-sm font-semibold transition disabled:opacity-50"
+          >
+            {saving ? 'Saving...' : 'Fix it'}
+          </button>
+        </div>
+      </div>
     </div>
   )
 }

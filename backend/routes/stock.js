@@ -207,7 +207,8 @@ router.put('/restock/:id/items/:itemId', requireRole('super_admin'), async (req,
       const adjustedQty = currentQty + quantityDelta
 
       if (adjustedQty < 0) {
-        return error(res, `Can't apply this correction — it would take stock on hand negative (currently ${currentQty}, this needs to remove ${-quantityDelta}). Some of the extra units may already be sold; reconcile stock manually first.`)
+        const lowestAllowed = Number(item.quantity) - currentQty
+        return error(res, `You can only reduce this by ${currentQty} (down to ${lowestAllowed} at the lowest), because only ${currentQty} are left in stock. The rest has already been sold.`)
       }
 
       if (stockRow) {
@@ -235,17 +236,48 @@ router.put('/restock/:id/items/:itemId', requireRole('super_admin'), async (req,
 
     if (receiptErr) return error(res, 'Could not update receipt total', 500)
 
+    const overpaid = Number(receipt.amount_paid) > newTotalCost
     await supabase.from('audit_logs').insert({
       user_id: req.user.id, action: 'correct_restock_item', entity_type: 'stock_receipt_item', entity_id: itemId,
-      old_value: item, new_value: updatedItem
+      old_value: item,
+      new_value: { ...updatedItem, new_receipt_total: newTotalCost, overpaid_by: overpaid ? Number(receipt.amount_paid) - newTotalCost : 0 }
     })
-
-    const overpaid = Number(receipt.amount_paid) > newTotalCost
     return success(res, {
       item: updatedItem,
       receipt: updatedReceipt,
       warning: overpaid ? `Amount already paid (₦${receipt.amount_paid}) now exceeds the corrected total (₦${newTotalCost}) — the supplier may be owed a refund or credit.` : null
     }, 'Restock item corrected')
+  } catch (err) {
+    return error(res, 'Server error', 500)
+  }
+})
+
+router.get('/restock-history', requireRole('super_admin'), async (req, res) => {
+  try {
+    const { branch_id, product_id } = req.query
+    if (!branch_id || !product_id) return error(res, 'branch_id and product_id are required')
+
+    const { data, error: dbError } = await supabase
+      .from('stock_receipt_items')
+      .select('id, quantity, cost_price, stock_receipt_id, stock_receipts!inner(id, branch_id, created_at, suppliers(name))')
+      .eq('product_id', product_id)
+      .eq('stock_receipts.branch_id', branch_id)
+
+    if (dbError) return error(res, 'Could not fetch restock history', 500)
+
+    const rows = (data || [])
+      .map((r) => ({
+        item_id: r.id,
+        receipt_id: r.stock_receipt_id,
+        quantity: Number(r.quantity),
+        cost_price: Number(r.cost_price),
+        created_at: r.stock_receipts?.created_at,
+        supplier_name: r.stock_receipts?.suppliers?.name || null
+      }))
+      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+      .slice(0, 10)
+
+    return success(res, rows, 'Restock history fetched')
   } catch (err) {
     return error(res, 'Server error', 500)
   }
