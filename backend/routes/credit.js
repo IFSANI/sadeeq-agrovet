@@ -116,7 +116,7 @@ router.post('/:id/credit/repay', requireRole('super_admin', 'admin', 'cashier'),
     if (!account) return error(res, 'This customer has no credit account')
     if (Number(amount) > Number(account.current_balance)) return error(res, 'Amount exceeds the outstanding balance')
 
-    const newBalance = Number(account.current_balance) - Number(amount)
+    let newBalance = Number(account.current_balance) - Number(amount)
 
     const { data: payment, error: payErr } = await supabase
       .from('payments')
@@ -128,7 +128,9 @@ router.post('/:id/credit/repay', requireRole('super_admin', 'admin', 'cashier'),
       return error(res, 'Could not record payment', 500)
     }
 
-    await supabase.from('credit_accounts').update({ current_balance: newBalance }).eq('id', account.id)
+    const { data: freshBalance, error: balErr } = await supabase.rpc('change_credit_balance', { p_account_id: account.id, p_delta: -Number(amount) })
+    if (balErr) return error(res, 'Could not update credit balance', 500)
+    newBalance = freshBalance
     await supabase.from('credit_transactions').insert({
       credit_account_id: account.id, type: 'credit', amount, payment_id: payment.id, balance_after: newBalance
     })
@@ -165,10 +167,11 @@ router.post('/:id/credit/adjust', requireRole('super_admin'), async (req, res) =
       await supabase.from('customers').update({ credit_limit, credit_status: 'active' }).eq('id', customer_id)
     }
 
-    const newBalance = Number(account.current_balance) + Number(amount)
+    const { data: newBalance, error: balErr } = await supabase.rpc('change_credit_balance', { p_account_id: account.id, p_delta: Number(amount) })
+    if (balErr) return error(res, 'Could not adjust balance', 500)
 
     const { data: updated, error: dbError } = await supabase
-      .from('credit_accounts').update({ current_balance: newBalance }).eq('id', account.id).select().single()
+      .from('credit_accounts').select('*').eq('id', account.id).single()
 
     if (dbError) return error(res, 'Could not adjust balance', 500)
 
@@ -199,7 +202,7 @@ router.post('/:id/credit/repay-from-deposit', requireRole('super_admin', 'admin'
     if (!depositAccount) return error(res, 'This customer has no deposit account')
     if (Number(amount) > Number(depositAccount.current_balance)) return error(res, "Amount exceeds the customer's deposit balance")
 
-    const newCreditBalance = Number(creditAccount.current_balance) - Number(amount)
+    let newCreditBalance = Number(creditAccount.current_balance) - Number(amount)
     const newDepositBalance = Number(depositAccount.current_balance) - Number(amount)
 
     const { data: payment, error: payErr } = await supabase
@@ -209,7 +212,8 @@ router.post('/:id/credit/repay-from-deposit', requireRole('super_admin', 'admin'
 
     if (payErr) return error(res, 'Could not record payment', 500)
 
-    const { error: creditErr } = await supabase.from('credit_accounts').update({ current_balance: newCreditBalance }).eq('id', creditAccount.id)
+    const { data: freshCredit, error: creditErr } = await supabase.rpc('change_credit_balance', { p_account_id: creditAccount.id, p_delta: -Number(amount) })
+    if (!creditErr) newCreditBalance = freshCredit
     if (creditErr) return error(res, 'Could not update credit balance', 500)
 
     await supabase.from('credit_transactions').insert({

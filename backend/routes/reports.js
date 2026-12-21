@@ -31,7 +31,7 @@ router.get('/sales', async (req, res) => {
     let { date_from, date_to, branch_id } = req.query
     if (req.user.role !== 'super_admin') branch_id = req.user.branch_id
 
-    let query = supabase.from('sales').select('id, branch_id, total_amount, created_at, branches(name)').eq('status', 'completed')
+    let query = supabase.from('sales').select('id, branch_id, total_amount, created_at, branches(name)').eq('status', 'completed').eq('payment_status', 'paid')
     if (branch_id) query = query.eq('branch_id', branch_id)
     if (date_from) query = query.gte('created_at', date_from)
     if (date_to) query = query.lte('created_at', date_to)
@@ -69,6 +69,7 @@ router.get('/customers/top-spenders', async (req, res) => {
     let query = supabase
       .from('sales')
       .select('customer_id, total_amount, customers(name, phone)')
+      .eq('payment_status', 'paid')
       .eq('status', 'completed')
       .not('customer_id', 'is', null)
 
@@ -200,7 +201,7 @@ router.get('/profit-loss', async (req, res) => {
     let { date_from, date_to, branch_id } = req.query
     if (req.user.role !== 'super_admin') branch_id = req.user.branch_id
 
-    let saleQuery = supabase.from('sales').select('id, total_amount').eq('status', 'completed')
+    let saleQuery = supabase.from('sales').select('id, total_amount').eq('status', 'completed').eq('payment_status', 'paid')
     if (branch_id) saleQuery = saleQuery.eq('branch_id', branch_id)
     if (date_from) saleQuery = saleQuery.gte('created_at', date_from)
     if (date_to) saleQuery = saleQuery.lte('created_at', date_to)
@@ -446,6 +447,7 @@ router.get('/daily-collections', async (req, res) => {
       .from('sales')
       .select('payment_method, total_amount, amount_paid')
       .eq('status', 'completed')
+      .eq('payment_status', 'paid')
       .gte('created_at', startOfDay).lt('created_at', endOfDay)
     if (branch_id) saleQuery = saleQuery.eq('branch_id', branch_id)
     const { data: sales } = await saleQuery

@@ -251,8 +251,8 @@ router.put('/:id/close', async (req, res) => {
         customer_id: customer_id || null,
         payment_method,
         total_amount,
-        amount_paid: payment_method === 'credit' ? total_amount : null,
-        payment_status: payment_method === 'credit' ? 'paid' : 'pending',
+        amount_paid: total_amount,
+        payment_status: 'paid',
         status: 'completed',
         sale_type: 'cart_closure'
       })
@@ -265,6 +265,12 @@ router.put('/:id/close', async (req, res) => {
     }))
     await supabase.from('sale_items').insert(itemRows)
 
+    if (payment_method !== 'credit') {
+      await supabase.from('payments').insert({
+        sale_id: sale.id, amount: total_amount, payment_method, confirmed_by: req.user.id, branch_id: cart.branch_id
+      })
+    }
+
     for (const item of cart.cart_items) {
       const remaining = Number(item.remaining_quantity)
       if (remaining > 0) {
@@ -276,8 +282,8 @@ router.put('/:id/close', async (req, res) => {
     }
 
     if (payment_method === 'credit' && creditAccount) {
-      const newBalance = Number(creditAccount.current_balance) + total_amount
-      await supabase.from('credit_accounts').update({ current_balance: newBalance }).eq('id', creditAccount.id)
+      const { data: newBalance, error: balErr } = await supabase.rpc('change_credit_balance', { p_account_id: creditAccount.id, p_delta: total_amount })
+      if (balErr) return error(res, 'Could not update credit balance', 500)
       await supabase.from('credit_transactions').insert({
         credit_account_id: creditAccount.id, type: 'debit', amount: total_amount, sale_id: sale.id, balance_after: newBalance
       })

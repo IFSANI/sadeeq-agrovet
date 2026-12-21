@@ -30,6 +30,7 @@ function Dashboard() {
   const [selectedDate, setSelectedDate] = useState(todayStr())
   const [collections, setCollections] = useState({ total: 0, breakdown: {} })
   const [recentSales, setRecentSales] = useState([])
+  const [pendingPayments, setPendingPayments] = useState({ count: 0, total: 0 })
   const [lowStock, setLowStock] = useState([])
   const [pendingBookings, setPendingBookings] = useState(null) // null = feature not available here
   const [debt, setDebt] = useState({ total: 0, customerCount: 0 })
@@ -113,7 +114,7 @@ function Dashboard() {
       ])
 
       if (salesRes.status === 'fulfilled' && salesRes.value.data.success) {
-        const sales = salesRes.value.data.data
+        const sales = salesRes.value.data.data.filter((s) => s.status === 'completed' && s.payment_status === 'paid')
         const total = sales.reduce((sum, s) => sum + Number(s.total_amount || 0), 0)
         setSalesToday({ count: sales.length, total })
         setRecentSales(
@@ -168,7 +169,40 @@ function Dashboard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedBranch, branches.length, selectedDate])
 
+  useEffect(() => {
+    const loadPending = async () => {
+      try {
+        const params = { status: 'completed', payment_status: 'pending' }
+        if (isSuperAdmin) {
+          if (selectedBranch) params.branch = selectedBranch
+        } else {
+          params.branch = user?.branch_id
+        }
+        const res = await api.get('/api/sales', { params })
+        if (res.data.success) {
+          const list = res.data.data
+          setPendingPayments({
+            count: list.length,
+            total: list.reduce((sum, s) => sum + Number(s.total_amount || 0), 0),
+          })
+        }
+      } catch {
+        // the dashboard still works without this card
+      }
+    }
+    loadPending()
+  }, [selectedBranch, isSuperAdmin, user?.branch_id])
+
   const stats = [
+    {
+      label: 'Pending Payments',
+      value: `${pendingPayments.count}`,
+      change: pendingPayments.count > 0
+        ? `₦${pendingPayments.total.toLocaleString()} not yet confirmed`
+        : 'All sales confirmed',
+      icon: Clock,
+      color: pendingPayments.count > 0 ? 'bg-yellow-50 text-yellow-600' : 'bg-green-50 text-green-600',
+    },
     {
       label: 'Total Sales Today',
       value: `₦${salesToday.total.toLocaleString()}`,

@@ -53,7 +53,7 @@ router.get('/today', async (req, res) => {
 
 router.get('/', async (req, res) => {
   try {
-    let { branch, status, from, to, customer } = req.query
+    let { branch, status, payment_status, from, to, customer } = req.query
     if (req.user.role !== 'super_admin') branch = req.user.branch_id
 
     let query = supabase
@@ -63,6 +63,7 @@ router.get('/', async (req, res) => {
 
     if (branch) query = query.eq('branch_id', branch)
     if (status) query = query.eq('status', status)
+    if (payment_status) query = query.eq('payment_status', payment_status)
     if (customer) query = query.eq('customer_id', customer)
     if (from) query = query.gte('created_at', from)
     if (to) query = query.lte('created_at', to)
@@ -168,8 +169,8 @@ router.post('/', async (req, res) => {
     }
 
     if (['credit', 'split'].includes(payment_method) && creditAccount) {
-      const newBalance = Number(creditAccount.current_balance) + creditPortion
-      await supabase.from('credit_accounts').update({ current_balance: newBalance }).eq('id', creditAccount.id)
+      const { data: newBalance, error: balErr } = await supabase.rpc('change_credit_balance', { p_account_id: creditAccount.id, p_delta: creditPortion })
+      if (balErr) return error(res, 'Could not update credit balance', 500)
       await supabase.from('credit_transactions').insert({
         credit_account_id: creditAccount.id, type: 'debit', amount: creditPortion, sale_id: sale.id, balance_after: newBalance
       })
@@ -218,7 +219,9 @@ router.put('/:id/void', requireRole('super_admin', 'admin'), async (req, res) =>
     if (!sale) return error(res, 'Sale not found', 404)
     if (sale.status === 'voided') return error(res, 'Sale is already voided')
     if (sale.collection_status === 'collected') {
-      return error(res, 'This sale has already been collected and cannot be voided')
+      if (sale.payment_status !== 'pending') {
+        return error(res, 'This sale has already been collected and cannot be voided')
+      }
     }
 
     for (const item of sale.sale_items) {
@@ -228,14 +231,19 @@ router.put('/:id/void', requireRole('super_admin', 'admin'), async (req, res) =>
       }
     }
 
-    if (sale.payment_method === 'credit' && sale.customer_id) {
+    if (['credit', 'split'].includes(sale.payment_method) && sale.customer_id) {
       const { data: account } = await supabase.from('credit_accounts').select('*').eq('customer_id', sale.customer_id).maybeSingle()
       if (account) {
-        const newBalance = Number(account.current_balance) - Number(sale.total_amount)
-        await supabase.from('credit_accounts').update({ current_balance: newBalance }).eq('id', account.id)
-        await supabase.from('credit_transactions').insert({
-          credit_account_id: account.id, type: 'credit', amount: sale.total_amount, sale_id: sale.id, balance_after: newBalance
-        })
+        const { data: debits } = await supabase.from('credit_transactions').select('amount').eq('sale_id', sale.id).eq('type', 'debit')
+        let creditPortion = (debits || []).reduce((sum, t) => sum + Number(t.amount), 0)
+        if (creditPortion === 0 && sale.payment_method === 'credit') creditPortion = Number(sale.total_amount)
+        if (creditPortion > 0) {
+          const { data: newBalance, error: balErr } = await supabase.rpc('change_credit_balance', { p_account_id: account.id, p_delta: -creditPortion })
+          if (balErr) return error(res, 'Could not update credit balance', 500)
+          await supabase.from('credit_transactions').insert({
+            credit_account_id: account.id, type: 'credit', amount: creditPortion, sale_id: sale.id, balance_after: newBalance
+          })
+        }
       }
     }
 
