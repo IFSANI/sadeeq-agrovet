@@ -91,10 +91,11 @@ router.post('/deposit/confirm', async (req, res) => {
     if (!account) return error(res, 'This customer has no deposit account')
     if (Number(amount) > Number(account.current_balance)) return error(res, "Amount exceeds the customer's deposit balance")
 
-    const newBalance = Number(account.current_balance) - Number(amount)
+    let newBalance = Number(account.current_balance) - Number(amount)
 
-    const { error: balErr } = await supabase.from('deposit_accounts').update({ current_balance: newBalance }).eq('id', account.id)
-    if (balErr) return error(res, 'Could not update deposit balance', 500)
+    const { data: freshBalance, error: balErr } = await supabase.rpc('change_deposit_balance', { p_account_id: account.id, p_delta: -Number(amount) })
+    if (!balErr) newBalance = freshBalance
+    if (balErr) return error(res, balErr.message?.includes('too low') ? "Amount exceeds the customer's deposit balance" : 'Could not update deposit balance', balErr.message?.includes('too low') ? 400 : 500)
 
     await supabase.from('deposit_transactions').insert({
       deposit_account_id: account.id, type: 'deposit_out', amount, sale_id, balance_after: newBalance, note: null, confirmed_by: req.user.id, branch_id: effectiveBranchId

@@ -165,7 +165,7 @@ router.post('/', async (req, res) => {
 
     for (const item of items) {
       const { data: stockRow } = await supabase.from('stock').select('*').eq('branch_id', branch_id).eq('product_id', item.product_id).single()
-      await supabase.from('stock').update({ quantity: Number(stockRow.quantity) - Number(item.quantity), updated_at: new Date() }).eq('id', stockRow.id)
+      await supabase.rpc('change_stock', { p_branch_id: branch_id, p_product_id: item.product_id, p_delta: -Number(item.quantity) })
     }
 
     if (['credit', 'split'].includes(payment_method) && creditAccount) {
@@ -227,7 +227,7 @@ router.put('/:id/void', requireRole('super_admin', 'admin'), async (req, res) =>
     for (const item of sale.sale_items) {
       const { data: stockRow } = await supabase.from('stock').select('*').eq('branch_id', sale.branch_id).eq('product_id', item.product_id).maybeSingle()
       if (stockRow) {
-        await supabase.from('stock').update({ quantity: Number(stockRow.quantity) + Number(item.quantity), updated_at: new Date() }).eq('id', stockRow.id)
+        await supabase.rpc('change_stock', { p_branch_id: sale.branch_id, p_product_id: item.product_id, p_delta: Number(item.quantity) })
       }
     }
 

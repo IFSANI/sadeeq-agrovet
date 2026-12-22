@@ -113,7 +113,7 @@ router.post('/:id/items', async (req, res) => {
       return error(res, 'Could not add item to cart', 500)
     }
 
-    await supabase.from('stock').update({ quantity: Number(stockRow.quantity) - Number(initial_quantity), updated_at: new Date() }).eq('id', stockRow.id)
+    await supabase.rpc('change_stock', { p_branch_id: cart.branch_id, p_product_id: product_id, p_delta: -Number(initial_quantity) })
 
     return success(res, item, 'Item added to cart, stock reserved')
   } catch (err) {
@@ -159,7 +159,7 @@ router.delete('/:id/items/:itemId', async (req, res) => {
 
     const { data: stockRow } = await supabase.from('stock').select('*').eq('branch_id', cart.branch_id).eq('product_id', item.product_id).maybeSingle()
     if (stockRow) {
-      await supabase.from('stock').update({ quantity: Number(stockRow.quantity) + Number(item.initial_quantity), updated_at: new Date() }).eq('id', stockRow.id)
+      await supabase.rpc('change_stock', { p_branch_id: cart.branch_id, p_product_id: item.product_id, p_delta: Number(item.initial_quantity) })
     }
 
     await supabase.from('cart_items').delete().eq('id', itemId)
@@ -212,7 +212,7 @@ router.put('/:id/close', async (req, res) => {
       for (const item of cart.cart_items) {
         const { data: stockRow } = await supabase.from('stock').select('*').eq('branch_id', cart.branch_id).eq('product_id', item.product_id).maybeSingle()
         if (stockRow) {
-          await supabase.from('stock').update({ quantity: Number(stockRow.quantity) + Number(item.remaining_quantity), updated_at: new Date() }).eq('id', stockRow.id)
+          await supabase.rpc('change_stock', { p_branch_id: cart.branch_id, p_product_id: item.product_id, p_delta: Number(item.remaining_quantity) })
         }
       }
 
@@ -276,7 +276,7 @@ router.put('/:id/close', async (req, res) => {
       if (remaining > 0) {
         const { data: stockRow } = await supabase.from('stock').select('*').eq('branch_id', cart.branch_id).eq('product_id', item.product_id).maybeSingle()
         if (stockRow) {
-          await supabase.from('stock').update({ quantity: Number(stockRow.quantity) + remaining, updated_at: new Date() }).eq('id', stockRow.id)
+          await supabase.rpc('change_stock', { p_branch_id: cart.branch_id, p_product_id: item.product_id, p_delta: remaining })
         }
       }
     }

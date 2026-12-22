@@ -203,7 +203,7 @@ router.post('/:id/credit/repay-from-deposit', requireRole('super_admin', 'admin'
     if (Number(amount) > Number(depositAccount.current_balance)) return error(res, "Amount exceeds the customer's deposit balance")
 
     let newCreditBalance = Number(creditAccount.current_balance) - Number(amount)
-    const newDepositBalance = Number(depositAccount.current_balance) - Number(amount)
+    let newDepositBalance = Number(depositAccount.current_balance) - Number(amount)
 
     const { data: payment, error: payErr } = await supabase
       .from('payments')
@@ -220,7 +220,8 @@ router.post('/:id/credit/repay-from-deposit', requireRole('super_admin', 'admin'
       credit_account_id: creditAccount.id, type: 'credit', amount, payment_id: payment.id, balance_after: newCreditBalance, note: 'Paid from deposit balance'
     })
 
-    const { error: depositErr } = await supabase.from('deposit_accounts').update({ current_balance: newDepositBalance }).eq('id', depositAccount.id)
+    const { data: freshDeposit, error: depositErr } = await supabase.rpc('change_deposit_balance', { p_account_id: depositAccount.id, p_delta: -Number(amount) })
+    if (!depositErr) newDepositBalance = freshDeposit
     if (depositErr) return error(res, 'Could not update deposit balance', 500)
 
     await supabase.from('deposit_transactions').insert({

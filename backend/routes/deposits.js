@@ -29,10 +29,11 @@ const effectiveBranchId = req.user.role === 'super_admin' ? (branch_id || null) 
       account = newAccount
     }
 
-    const newBalance = Number(account.current_balance) + Number(amount)
+    const { data: newBalance, error: balErr } = await supabase.rpc('change_deposit_balance', { p_account_id: account.id, p_delta: Number(amount) })
+    if (balErr) return error(res, 'Could not update deposit balance', 500)
 
     const { data: updated, error: dbError } = await supabase
-      .from('deposit_accounts').update({ current_balance: newBalance }).eq('id', account.id).select().single()
+      .from('deposit_accounts').select('*').eq('id', account.id).single()
 
     if (dbError) return error(res, 'Could not update deposit balance', 500)
 
@@ -97,10 +98,11 @@ router.post('/:id/deposit/adjust', requireRole('super_admin', 'admin'), async (r
       account = newAccount
     }
 
-    const newBalance = Number(account.current_balance) + Number(amount)
+    const { data: newBalance, error: balErr } = await supabase.rpc('change_deposit_balance', { p_account_id: account.id, p_delta: Number(amount) })
+    if (balErr) return error(res, 'Could not update deposit balance', 500)
 
     const { data: updated, error: dbError } = await supabase
-      .from('deposit_accounts').update({ current_balance: newBalance }).eq('id', account.id).select().single()
+      .from('deposit_accounts').select('*').eq('id', account.id).single()
 
     if (dbError) return error(res, 'Could not adjust balance', 500)
 

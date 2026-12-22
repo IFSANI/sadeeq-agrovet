@@ -334,8 +334,8 @@ router.post('/bookings', requireAuth, async (req, res) => {
     }
 
     if (payment_method === 'deposit' && depositAccount) {
-      const newBalance = Number(depositAccount.current_balance) - total_amount
-      await supabase.from('deposit_accounts').update({ current_balance: newBalance }).eq('id', depositAccount.id)
+      const { data: newBalance, error: depErr } = await supabase.rpc('change_deposit_balance', { p_account_id: depositAccount.id, p_delta: -total_amount })
+      if (depErr) return error(res, 'Could not update deposit balance', 500)
       await supabase.from('deposit_transactions').insert({
         deposit_account_id: depositAccount.id, type: 'deposit_out', amount: total_amount, balance_after: newBalance, note: 'Chick booking payment'
       })

@@ -131,7 +131,7 @@ router.post('/restock', requireRole('super_admin', 'admin'), async (req, res) =>
       const { data: existingStock } = await supabase.from('stock').select('*').eq('branch_id', branch_id).eq('product_id', item.product_id).maybeSingle()
 
       if (existingStock) {
-        await supabase.from('stock').update({ quantity: Number(existingStock.quantity) + Number(item.quantity), updated_at: new Date() }).eq('id', existingStock.id)
+        await supabase.rpc('change_stock', { p_branch_id: existingStock.branch_id, p_product_id: existingStock.product_id, p_delta: Number(item.quantity) })
       } else {
         await supabase.from('stock').insert({ branch_id, product_id: item.product_id, quantity: item.quantity })
       }
@@ -212,7 +212,7 @@ router.put('/restock/:id/items/:itemId', requireRole('super_admin'), async (req,
       }
 
       if (stockRow) {
-        await supabase.from('stock').update({ quantity: adjustedQty, updated_at: new Date() }).eq('id', stockRow.id)
+        await supabase.rpc('change_stock', { p_branch_id: stockRow.branch_id, p_product_id: stockRow.product_id, p_delta: quantityDelta })
       }
     }
 
@@ -392,7 +392,7 @@ router.post('/transfer', async (req, res) => {
 
     for (const item of items) {
       const { data: stockRow } = await supabase.from('stock').select('*').eq('branch_id', from_branch_id).eq('product_id', item.product_id).single()
-      await supabase.from('stock').update({ quantity: Number(stockRow.quantity) - Number(item.quantity), updated_at: new Date() }).eq('id', stockRow.id)
+      await supabase.rpc('change_stock', { p_branch_id: stockRow.branch_id, p_product_id: stockRow.product_id, p_delta: -Number(item.quantity) })
     }
 
     await supabase.from('audit_logs').insert({ user_id: req.user.id, action: 'create', entity_type: 'stock_transfer', entity_id: transfer.id, new_value: transfer })
@@ -433,7 +433,7 @@ router.put('/transfer/:id/receive', async (req, res) => {
       const { data: existingStock } = await supabase.from('stock').select('*').eq('branch_id', transfer.to_branch_id).eq('product_id', item.product_id).maybeSingle()
 
       if (existingStock) {
-        await supabase.from('stock').update({ quantity: Number(existingStock.quantity) + Number(item.quantity), updated_at: new Date() }).eq('id', existingStock.id)
+        await supabase.rpc('change_stock', { p_branch_id: existingStock.branch_id, p_product_id: existingStock.product_id, p_delta: Number(item.quantity) })
       } else {
         await supabase.from('stock').insert({ branch_id: transfer.to_branch_id, product_id: item.product_id, quantity: item.quantity })
       }
