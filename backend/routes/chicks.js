@@ -326,8 +326,8 @@ router.post('/bookings', requireAuth, async (req, res) => {
     await supabase.from('chick_booking_items').insert(itemRows)
 
     if (payment_method === 'credit' && creditAccount) {
-      const newBalance = Number(creditAccount.current_balance) + total_amount
-      await supabase.from('credit_accounts').update({ current_balance: newBalance }).eq('id', creditAccount.id)
+      const { data: newBalance, error: balErr } = await supabase.rpc('change_credit_balance', { p_account_id: creditAccount.id, p_delta: total_amount })
+      if (balErr) return error(res, 'Could not update credit balance', 500)
       await supabase.from('credit_transactions').insert({
         credit_account_id: creditAccount.id, type: 'debit', amount: total_amount, balance_after: newBalance
       })
